@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pickled egg from shell/icon.svg, up to its middle in the flood. Safe zone is the middle 66dp of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#28493F" android:pathData="M54,52m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0" />
+    <path android:fillColor="#F6EAD0" android:strokeColor="#26140F" android:strokeWidth="2.4"
+        android:pathData="M37,56a17,20.5 0,1 0,34 0a17,20.5 0,1 0,-34 0z" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#26140F" android:strokeWidth="1.5"
+        android:pathData="M44.1,53a3.9,4.8 0,1 0,7.8 0a3.9,4.8 0,1 0,-7.8 0z" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#26140F" android:strokeWidth="1.5"
+        android:pathData="M56.1,53a3.9,4.8 0,1 0,7.8 0a3.9,4.8 0,1 0,-7.8 0z" />
+    <path android:fillColor="#26140F" android:pathData="M47.6,54a1.7,1.7 0,1 0,3.4 0a1.7,1.7 0,1 0,-3.4 0z" />
+    <path android:fillColor="#26140F" android:pathData="M59.6,54a1.7,1.7 0,1 0,3.4 0a1.7,1.7 0,1 0,-3.4 0z" />
+    <path android:strokeColor="#26140F" android:strokeWidth="1.9" android:strokeLineCap="round"
+        android:pathData="M42.8,46.2l8.6,2.6M65.2,46.2l-8.6,2.6" />
+    <path android:strokeColor="#26140F" android:strokeWidth="1.9" android:strokeLineCap="round"
+        android:pathData="M47.7,63.2q6.3,5.2 12.6,0" />
+    <path android:fillColor="#D8483B" android:strokeColor="#26140F" android:strokeWidth="2.4"
+        android:pathData="M44,30h20a2.2,2.2 0,0 1,2.2 2.2v4.3a2.2,2.2 0,0 1,-2.2 2.2h-20a2.2,2.2 0,0 1,-2.2 -2.2v-4.3a2.2,2.2 0,0 1,2.2 -2.2z" />
+    <path android:strokeColor="#F29A8F" android:strokeWidth="1.5" android:strokeLineCap="round"
+        android:pathData="M45.5,34.3h17" />
+    <path android:fillColor="#E9A52B" android:strokeColor="#26140F" android:strokeWidth="1.8" android:strokeLineJoin="round"
+        android:pathData="M-2,72q4.7,-3.4 9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0t9.4,0V112H-2z" />
+</vector>

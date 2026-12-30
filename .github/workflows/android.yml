@@ -1,0 +1,125 @@
+name: Build Android app
+
+# Builds the app from docs/ (the game) and android/ (the shell round it) and puts the APK on the
+# "latest" release, where the install link and the in-app "newer version" strip both point.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: The game loads and plays a turn
+        run: |
+          node -e "
+            const G = require('./docs/game.js');
+            const w = G.newMatch({ seed: 7, squads: [{ id: 'a', cpu: false, team: 0 }, { id: 'b', cpu: false, team: 1 }], size: 2, secs: 30 });
+            let n = 0; while (w.ph !== 'done' && n++ < 20000) G.step(w);
+            if (w.ph !== 'done') { console.error('the turn did not end'); process.exit(1); }
+            console.log('game.js: ' + G.WEAPONS.length + ' weapons, a turn ran ' + n + ' steps');
+          "
+          node -e "const v = require('./docs/version.json'); if (!(v.n > 0)) process.exit(1); console.log('version ' + v.name + ' (' + v.n + ')');"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Put the game inside the app
+        run: |
+          A=android/app/src/main/assets/web
+          rm -rf "$A" && mkdir -p "$A"
+          cp -r docs/. "$A/"
+          rm -f "$A/.nojekyll"
+          echo "VERSION_NAME=$(node -p "require('./docs/version.json').name").${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No KEYSTORE_B64 secret, using a throwaway key. Phones will have to uninstall before each update, which loses saved matches."
+            keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/release.p12" -storepass throwaway -keypass throwaway -alias chuckingout -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Chucking Out Time"
+            echo "KEYSTORE_PASSWORD=throwaway" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=throwaway" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          echo "KEYSTORE_TYPE=pkcs12" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=chuckingout" >> "$GITHUB_ENV"
+
+      - name: Release build
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        # Output is kept for the build report below (the default shell has pipefail, so failures still fail).
+        run: gradle -p android assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+
+      - name: Publish to the latest release
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk ChuckingOutTime.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest ChuckingOutTime.apk --title "Chucking Out Time (latest)" --notes "Version $VERSION_NAME, build ${{ github.run_number }} from ${{ github.sha }}. Install ChuckingOutTime.apk on an Android phone."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Writes what happened to the ci-reports branch, readable without signing in to GitHub.
+      # Runs on success and failure. Only the latest report is kept.
+      - name: Build report
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+          RUN_NO: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          R="$RUNNER_TEMP/report"
+          rm -rf "$R" && mkdir -p "$R"
+          LOG="$RUNNER_TEMP/gradle.log"
+          {
+            echo "# Build $RUN_NO: $OUTCOME"
+            echo
+            echo "Commit $SHA, $(date -u +'%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "## Gradle errors"
+            echo '```'
+            if [ -f "$LOG" ]; then grep -E "^e: |error:|FAILED|What went wrong|Caused by|Could not|Exception" "$LOG" | head -100 || true; else echo "No Gradle log: the build stopped before Gradle ran."; fi
+            echo '```'
+            echo
+            echo "## Last 200 lines of Gradle output"
+            echo '```'
+            if [ -f "$LOG" ]; then tail -n 200 "$LOG"; else echo "No Gradle log."; fi
+            echo '```'
+          } > "$R/build-report.md"
+          cd "$R"
+          git init -q -b ci-reports
+          git config user.name "build-bot"
+          git config user.email "build-bot@users.noreply.github.com"
+          git add build-report.md
+          git commit -q -m "Build $RUN_NO: $OUTCOME"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" ci-reports

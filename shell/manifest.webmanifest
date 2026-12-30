@@ -1,0 +1,16 @@
+{
+  "name": "Chucking Out Time",
+  "short_name": "Chucking Out",
+  "description": "Squads of bar snacks fight across a flooding beer cellar, a turn at a time. Play the computer or pass the phone round.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#14100d",
+  "theme_color": "#14100d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

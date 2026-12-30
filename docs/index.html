@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Squads of bar snacks fight across a flooding beer cellar, a turn at a time. Play the computer or pass the phone round.">
+<meta name="theme-color" content="#14100d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Chucking Out Time</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Zilla+Slab:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="local.css">
+<style>
+/* Before a match the whole window is the start menu: a picture of closing time outside the pub (drawn
+   by menu.js), a signpost of boards to press, and a chalkboard that comes down over it for whatever
+   is being set up. In a match the cellar picture takes the whole window, and everything the players
+   need is on it: whose turn, the clock, each squad's health as one line along the top, the draught,
+   the weapons along the bottom, and two buttons top right for the pause menu and the controls. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.layout { min-width: 0; }
+
+.cellar { position: relative; border-radius: 14px; overflow: hidden; background: #16211f; line-height: 0; }
+.cellar canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; outline: none; touch-action: none; }
+/* In a match the picture takes the whole window. Its shape follows the window (16:9 up to very
+   wide), and the drawing shows more of the cellar across rather than stretching. */
+body.co-play { overflow: hidden; }
+body.co-play .arena { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: #0c1312; }
+body.co-play .cellar { border-radius: 0; flex: none; }
+body.co-play #cv { width: 100%; height: 100%; aspect-ratio: auto; }
+body:not(.co-play) .layout { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; }
+body:not(.co-play) { overflow: hidden; }
+body.co-play .menu { display: none; }
+.hud-btns { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; gap: 8px; line-height: 1; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: rgba(16, 26, 24, 0.72); color: #e8efec; cursor: pointer; }
+.icon-btn:hover { background: rgba(30, 46, 43, 0.9); }
+.icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn[aria-expanded="true"], .icon-btn.on { background: var(--accent-fill); color: var(--accent-ink); }
+.icon-btn.small { width: 32px; height: 32px; }
+.icon-btn.small svg { width: 18px; height: 18px; }
+.icon-btn .slash { display: none; }
+.icon-btn.off .slash { display: inline; }
+.icon-btn.off { color: #8fa09b; }
+.corner { position: absolute; z-index: 3; right: 10px; bottom: 10px; display: flex; gap: 6px; line-height: 1; }
+.pop { position: absolute; z-index: 5; top: 56px; right: 10px; width: min(430px, calc(100% - 20px)); max-height: calc(100% - 70px); overflow: auto; line-height: 1.4; padding: 14px 16px; border-radius: 12px; background: var(--bg); color: var(--ink); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); }
+.pop h2 { font-family: var(--font-display); font-weight: 700; font-size: 20px; margin-bottom: 8px; }
+.pop .hint { margin-top: 8px; }
+.pause-box { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 20px; line-height: 1.4; background: rgba(10, 16, 15, 0.62); }
+.pause-card { width: min(460px, 100%); max-height: 100%; overflow: auto; padding: 18px 20px; border-radius: 14px; background: var(--bg); color: var(--ink); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); }
+.pause-card h2 { font-family: var(--font-display); font-weight: 700; font-size: 28px; }
+.pause-card .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pause-card .ctl-list { margin-top: 10px; }
+.cover-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.result { border-collapse: collapse; width: auto; min-width: min(460px, 100%); font-size: 14px; color: #e8efec; }
+.result th, .result td { padding: 4px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); text-align: left; }
+.result th { color: #b9c8c3; font-size: 12.5px; }
+.result td.num-col, .result th.num-col { text-align: right; }
+.save-replay { position: absolute; z-index: 4; left: 50%; bottom: 74px; transform: translateX(-50%); line-height: 1.2; }
+.save-replay:disabled { opacity: 0.8; }
+.result .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+.cellar.roomy canvas { cursor: grab; }
+.cellar.mine canvas { cursor: crosshair; }
+.cellar-cover { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; line-height: 1.45; color: #f1f5f3; background: rgba(16, 26, 24, 0.72); }
+.cellar-cover h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 4vw, 40px); text-wrap: balance; }
+.cellar-cover p { max-width: 46ch; color: #cfdcd7; }
+/* one phone for everyone (the stand-alone app): the card that says who to pass it to */
+.hand-cover { z-index: 7; background: rgba(16, 26, 24, 0.9); }
+.hand-cover h2 { color: var(--col, #ffcf6b); font-size: clamp(34px, 9vw, 64px); line-height: 1; }
+.hand-cover .hand-pass { font-family: var(--font-display); font-weight: 600; font-size: 20px; color: #f1f5f3; }
+.hand-cover .btn { margin-top: 10px; min-width: 150px; min-height: 52px; font-size: 22px; }
+.co-local #workBanner, .co-local #workBox { display: none !important; }
+
+.view { position: absolute; z-index: 3; left: 10px; bottom: 10px; line-height: 1.2; border: 0; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; background: rgba(16, 26, 24, 0.7); color: #e8efec; cursor: pointer; }
+
+/* The rack: weapons in their sections, each section with the number key that picks from it. */
+.rack { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.rack-sec, .rack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rack-h { font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+/* The dock: the rack and the settings of the weapon in hand sit inside the picture, along the
+   bottom, so nobody scrolls for a weapon. Shut, the rack is icons and counts. Tab opens it out
+   into the weapon panel, with the section names and the weapon names. */
+.dock { position: absolute; left: 0; right: 0; bottom: 8px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1.3; pointer-events: none; }
+.dock > * { pointer-events: auto; }
+.dock .rack { justify-content: center; gap: 4px 6px; max-width: calc(100% - 236px); padding: 5px 6px; border-radius: 12px; background: rgba(16, 26, 24, 0.82); }
+.dock .rack.idle { opacity: 0.6; }
+/* Shut, each group of weapons is its own box with a short name small along the top, and each
+   weapon is just its picture, with how many are left in a badge on its corner. */
+.rack-h .short { display: none; }
+.dock .rack:not(.float) { gap: 3px 4px; padding: 4px 5px; }
+.dock .rack:not(.float) .rack-sec { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0 3px 4px; border: 1px solid rgba(241, 245, 243, 0.16); border-radius: 7px; background: rgba(241, 245, 243, 0.035); }
+.dock .rack:not(.float) .rack-row { flex-wrap: nowrap; justify-content: center; gap: 3px; }
+.dock .rack:not(.float) .rack-h { margin: 0; font-size: 8.5px; line-height: 1.35; letter-spacing: 0.06em; text-align: center; white-space: nowrap; }
+.dock .rack:not(.float) .rack-h .long { display: none; }
+.dock .rack:not(.float) .rack-h .short { display: inline; }
+.dock .rack:not(.float) .wpn .name, .dock .rack:not(.float) .wpn .left.inf, .dock .rack:not(.float) .wpn .times { display: none; }
+.dock .rack:not(.float) .wpn { padding: 2px; gap: 0; border-radius: 7px; }
+.dock .rack:not(.float) .wpn canvas { width: clamp(22px, 1.7vw, 28px); height: clamp(22px, 1.7vw, 28px); }
+.dock .rack:not(.float) .wpn .left { position: absolute; right: -4px; bottom: -4px; min-width: 14px; padding: 0 3px; border-radius: 7px; border: 1px solid rgba(241, 245, 243, 0.22); background: rgba(16, 26, 24, 0.95); color: #e8efec; font-size: 9.5px; line-height: 12px; text-align: center; pointer-events: none; }
+.dock .rack:not(.float) .wpn.on .left { background: var(--accent-fill); border-color: var(--accent-ink); color: var(--accent-ink); }
+.dock .rack:not(.float) .wpn.locked .left { right: 50%; transform: translateX(50%); bottom: -5px; font-size: 8.5px; }
+.dock .rack.float { flex-direction: column; flex-wrap: nowrap; gap: 7px; max-width: min(640px, 94%); max-height: min(430px, 60vh); overflow: auto; padding: 10px 12px; opacity: 1; background: var(--bg); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+.dock .rack.float .rack-h { min-width: 8.5em; }
+.dock .rack.float .rack-sec { flex-wrap: nowrap; align-items: flex-start; }
+.dock .rack.float .rack-h { padding-top: 7px; }
+.dock .rack.float .rack-row { flex: 1 1 0; min-width: 0; }
+.dock .opts { max-width: calc(100% - 40px); justify-content: center; gap: 4px 14px; padding: 4px 12px; border-radius: 10px; background: rgba(16, 26, 24, 0.82); color: #e8efec; font-size: 12.5px; }
+.dock .opts .in-hand { font-weight: 700; }
+.dock .opts .setting { gap: 4px 6px; }
+.dock .opts .setting-name { min-width: 0; font-weight: 600; color: #cfdcd7; }
+.dock .opts .key { margin-right: 0; }
+.dock .opts .tip { flex-basis: 100%; max-width: 70ch; text-align: center; color: #cfdcd7; font-size: 12px; }
+/* On a narrow screen the dock drops under the picture, so it does not hide the play. */
+@media (max-width: 760px) {
+  body:not(.co-play) .dock { position: static; padding: 6px; }
+  .dock .rack, .dock .opts { max-width: 100%; }
+}
+.key { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-right: 4px; letter-spacing: 0; }
+.wpn { position: relative; display: flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 2px 9px 2px 4px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.wpn canvas, .arm-row canvas { width: 24px; height: 24px; flex: none; }
+.wpn .left { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 700; }
+.wpn.on { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+.wpn.on .left { color: var(--accent-ink); }
+.wpn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wpn.locked { border-style: dashed; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; }
+.opts .setting-name { min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; border-left: 1px solid var(--line); background: var(--panel); padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg button:first-child { border-left: 0; }
+.seg .turn-now { display: inline-flex; align-items: center; padding: 3px 10px; min-width: 9.5em; justify-content: center; border-left: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: var(--ink, #e8efe9); font-variant-numeric: tabular-nums; }
+.seg .turn-now + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent-fill); color: var(--accent-ink); }
+.seg button:disabled { cursor: not-allowed; }
+.seg button:disabled:not(.on) { opacity: 0.5; }
+
+/* ---------- the start menu ----------
+   --u is a unit of its picture, in pixels, set by the page. m-wide: a computer or a tablet on its
+   side; m-tall: a screen held upright; m-short: a phone on its side. */
+.menu { --bg: #1d2c29; --panel: #31453f; --line: #56706a; --ink: #f8f0da; --muted: #c3d0c8; --accent: #f5b13c; --accent-fill: #eaa532; --accent-ink: #26140f; --good: #8fdc9c; --bad: #ffab8f; --edge: #26140f;
+  position: fixed; inset: 0; z-index: 30; overflow: hidden; background: #222a5e; color: var(--ink); color-scheme: dark; font-size: 15px; -webkit-tap-highlight-color: transparent; }
+.menu-cv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wood { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.menu :focus-visible { outline: 3px solid #fff6dc; outline-offset: 2px; }
+.home { position: absolute; inset: 0; }
+.post, .home-note, .menu-bars { position: absolute; }
+/* a board to press */
+.plank { position: relative; display: flex; align-items: center; justify-content: flex-start; border: 0; padding: 0 34px 5px 30px; background: none; color: #fff6dc; font-family: var(--font-display); font-weight: 700; line-height: 1; text-align: left; cursor: pointer; transition: transform 0.09s; }
+.plank > span { position: relative; letter-spacing: 0.015em; -webkit-text-stroke: 5px var(--edge); paint-order: stroke fill; white-space: nowrap; }
+.plank:hover:not(:disabled) { transform: translateX(7px); }
+.plank:active:not(:disabled) { transform: translate(7px, 2px); }
+.plank:disabled { cursor: default; }
+.plank:disabled > .wood { filter: saturate(0.35) brightness(0.75); }
+.plank:disabled > span { color: #cfc4ae; }
+.planks { display: grid; }
+.m-wide .post { left: calc(var(--u) * 22); top: calc(var(--u) * 118); width: calc(var(--u) * 300); }
+.m-wide .planks-go .plank { width: calc(var(--u) * 286); height: calc(var(--u) * 50); font-size: calc(var(--u) * 25); margin-bottom: calc(var(--u) * 3); }
+.m-wide .planks { gap: calc(var(--u) * 1); }
+.m-wide .planks .plank { width: calc(var(--u) * 242); height: calc(var(--u) * 38); font-size: calc(var(--u) * 18.5); }
+.m-wide .planks .plank:nth-child(even) { margin-left: calc(var(--u) * 9); width: calc(var(--u) * 250); }
+.m-wide .planks .plank:nth-child(3n) { width: calc(var(--u) * 228); }
+.m-wide .home-note { left: calc(var(--u) * 350); top: calc(var(--u) * 122); width: calc(100% - var(--u) * 850); min-width: 260px; }
+.m-wide .menu-bars { left: 16px; bottom: 8px; right: 260px; }
+.m-tall .home { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 0 12px max(8px, env(safe-area-inset-bottom)); }
+.m-tall .post, .m-tall .home-note, .m-tall .menu-bars { position: relative; }
+.m-tall .planks-go .plank, .m-short .planks-go .plank { width: 100%; justify-content: center; }
+.m-tall .planks-go .plank { height: 54px; font-size: 25px; margin-bottom: 2px; }
+.m-tall .planks { grid-template-columns: 1fr 1fr; gap: 1px 6px; }
+.m-tall #menuSum, .m-short #menuSum { display: none; }
+.m-tall .planks .plank { height: 43px; padding: 0 10px 5px 22px; font-size: 16px; }
+.m-tall .planks .plank:last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
+.m-tall .plank:hover:not(:disabled), .m-short .plank:hover:not(:disabled) { transform: none; }
+.m-tall .plank:active:not(:disabled), .m-short .plank:active:not(:disabled) { transform: translateY(2px); }
+.m-tall .home-note { padding: 0 4px; }
+.m-short .post { left: max(10px, env(safe-area-inset-left)); top: 50px; bottom: 4px; width: min(56%, 460px); display: flex; flex-direction: column; justify-content: center; }
+.m-short .planks-go .plank { height: 44px; font-size: 21px; }
+.m-short .planks { grid-template-columns: 1fr 1fr; gap: 1px 6px; }
+.m-short .planks .plank { height: 38px; padding: 0 8px 5px 22px; font-size: 15px; }
+.m-short .home-note { left: calc(max(10px, env(safe-area-inset-left)) + min(56%, 460px) + 14px); right: 10px; top: 50px; }
+.m-short .menu-bars { left: calc(max(10px, env(safe-area-inset-left)) + min(56%, 460px) + 14px); right: 10px; top: 94px; }
+.menu .banner { padding: 0; border: 0; border-radius: 0; background: none; color: #fff6dc; font-weight: 700; font-size: 21px; line-height: 1.2; -webkit-text-stroke: 5px var(--edge); paint-order: stroke fill; text-wrap: balance; }
+.home-note .hint, .home-note .warn { margin-top: 6px; max-width: 46ch; color: #f1e6c8; font-weight: 600; font-size: 14.5px; -webkit-text-stroke: 4px var(--edge); paint-order: stroke fill; }
+.home-note .warn { color: #ffc4a8; }
+.home-note p:empty { display: none; }
+.m-tall .menu .banner, .m-tall .banner { font-size: 17px; }
+.m-short .banner { font-size: 16px; }
+.m-tall .home-note .hint, .m-short .home-note .hint { margin-top: 3px; font-size: 13px; }
+/* who is around, and the owner's switch: the hub's own bars, given a place on the menu */
+.menu-bars { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; max-height: 60%; overflow: auto; }
+.menu-bars > div { padding: 5px 12px !important; border: 0 !important; border-radius: 10px; background: rgba(38, 20, 15, 0.82) !important; color: #fff6dc !important; font-size: 13.5px !important; }
+.m-short .menu-bars, .m-short .menu-bars > div { font-size: 12.5px !important; }
+.menu-corner { position: absolute; right: 10px; bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.m-tall .menu-corner { bottom: auto; top: 6px; right: 8px; }
+.m-short .menu-corner { bottom: 1px; }
+.m-short .menu-corner .icon-btn.small { width: 32px; height: 32px; }
+.m-tall.has-board .menu-corner, .m-short.has-board .menu-corner { display: none; }
+@media (max-height: 300px) { .m-short .post { top: 40px; } .m-short .planks-go .plank { height: 40px; } .m-short .planks .plank { height: 35px; } .m-short .home-note { top: 44px; } .m-short .menu-bars { top: 84px; } }
+.menu .icon-btn { border: 3px solid var(--edge); background: #f1e3bd; color: var(--edge); }
+.menu .icon-btn:hover { background: #fff6df; }
+.menu .icon-btn.small { width: 36px; height: 36px; }
+.menu .icon-btn.off { background: #a89c80; color: #4c3d30; }
+.menu .round { display: none; }
+.menu .chip { border: 0; padding: 3px 10px; background: rgba(38, 20, 15, 0.82); color: #fff6dc; font-size: 12px; font-weight: 600; }
+.menu .chip-live { color: var(--good); }
+.menu .chip-none { color: var(--bad); }
+.m-tall .chip:not(.chip-none), .m-short .chip:not(.chip-none) { display: none; }
+.menu .home-btn { position: absolute; right: 12px; top: 10px; height: 40px; padding: 0 22px 5px 26px; font-size: 16px; }
+.m-tall .home-btn { right: auto; left: 8px; top: 6px; height: 34px; padding: 0 16px 5px 20px; font-size: 13.5px; }
+.m-short .home-btn { top: 4px; height: 36px; font-size: 14px; }
+/* the countdown the host can put on play goes across the top of it all */
+body:not(.co-play) .work { position: fixed; z-index: 33; left: 50%; top: 8px; transform: translateX(-50%); margin: 0; padding: 6px 16px; border: 3px solid #26140f; border-radius: 10px; background: #2f5f52; color: #fff6dc; max-width: calc(100% - 24px); }
+body:not(.co-play) .work.is-up { background: #8f2a20; }
+/* the chalkboard */
+.board { position: absolute; left: max(14px, calc(50% - 530px)); right: max(14px, calc(50% - 530px)); top: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 10px; padding: 30px 34px 26px; animation: drop 0.16s ease-out; }
+@keyframes drop { from { transform: translateY(-26px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .board { animation: none; } .plank { transition: none; } }
+.board > :not(.wood) { position: relative; }
+.board-head { display: flex; align-items: center; gap: 6px 18px; }
+.board-head h2 { font-family: var(--font-display); font-weight: 700; font-size: 32px; line-height: 1; color: #ffcf6b; outline: none; }
+.board-head .hint { margin-left: auto; text-align: right; text-wrap: balance; max-width: 44ch; }
+.plank.back { height: 42px; padding: 0 20px 5px 24px; font-size: 18px; flex: none; }
+.board-body { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 8px 2px; scrollbar-width: thin; scrollbar-color: #8a6a44 transparent; overscroll-behavior: contain; }
+#boardFlash:empty { display: none; }
+.scr { display: none; }
+.scr.on { display: block; }
+.scr h3 { font-family: var(--font-display); font-weight: 700; font-size: 21px; line-height: 1.1; color: #ffcf6b; margin: 18px 0 8px; }
+.scr h3:first-child { margin-top: 0; }
+.menu .hint { color: var(--muted); }
+.menu .warn { color: var(--bad); font-weight: 600; }
+.menu .btn { border: 3px solid var(--edge); border-radius: 11px; background: #f1e3bd; color: var(--edge); font-family: var(--font-display); font-weight: 700; font-size: 16px; line-height: 1.1; padding: 7px 14px; box-shadow: 0 3px 0 var(--edge); }
+.menu .btn:hover:not(:disabled) { border-color: var(--edge); background: #fff6df; }
+.menu .btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--edge); }
+.menu .btn.primary { background: var(--accent-fill); }
+.menu .btn.primary:hover:not(:disabled) { background: #ffc053; }
+.menu .btn.small { padding: 4px 10px; font-size: 14px; }
+.menu .btn:disabled { opacity: 1; background: #9c927b; color: #54463a; box-shadow: none; }
+.menu .stepper .btn { width: 38px; height: 38px; padding: 0; border-radius: 50%; background: var(--accent-fill); font-family: var(--font-body); font-size: 21px; }
+.menu .stepper .btn:disabled { background: #75715f; color: #3c352c; }
+.scr-work .stepper .btn { width: auto; min-width: 54px; padding: 0 10px; border-radius: 19px; font-size: 16px; }
+.menu .stepper-val { min-width: 84px; font-size: 24px; }
+.menu .seg { flex-wrap: wrap; gap: 5px; border: 0; border-radius: 0; overflow: visible; }
+.menu .seg button, .menu .seg button:first-child { border: 3px solid var(--edge); border-radius: 10px; padding: 5px 12px; background: #4a625b; color: #f1ead4; font-size: 14px; font-weight: 700; }
+.menu .seg button:hover:not(:disabled):not(.on) { background: #5e7a72; }
+.menu .seg button.on { background: var(--accent-fill); color: var(--edge); }
+.menu .seg button:disabled:not(.on) { opacity: 1; color: #a9b8b1; background: #3b4f49; }
+.menu .setting { padding: 5px 0; gap: 6px 14px; }
+.menu .setting-name { min-width: 9em; font-size: 16px; }
+/* the squads, stood on the bar */
+.lineup { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-align: center; }
+.slot-pic { width: 100%; height: 132px; display: flex; align-items: flex-end; justify-content: center; }
+.slot-pic canvas { height: 132px; width: 132px; margin-bottom: -5px; }
+.slot-bar { align-self: stretch; height: 17px; border: solid var(--edge); border-width: 3px 0; background: linear-gradient(#d79c5e 5px, #b87a42 5px); }
+.slot:first-child .slot-bar { border-left-width: 3px; border-radius: 6px 0 0 6px; }
+.slot:last-child .slot-bar { border-right-width: 3px; border-radius: 0 6px 6px 0; }
+.slot b { font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1.1; color: var(--col); overflow-wrap: anywhere; }
+.slot .who { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.slot-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0 4px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 4px 34px; }
+.two h3 { margin-top: 0; }
+/* one squad's own things */
+.squad-four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; max-width: 640px; }
+.squad-four label { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.squad-four canvas { width: 112px; height: 112px; max-width: 100%; object-fit: contain; }
+.menu input[type="text"] { width: 100%; min-width: 0; border: 3px solid var(--edge); border-radius: 9px; padding: 6px 9px; background: #f7efd9; color: #26140f; font-weight: 700; font-size: 16px; color-scheme: light; }
+.menu input[type="text"]::placeholder { color: #8d7f69; font-weight: 600; opacity: 1; }
+.squad-four input { text-align: center; }
+.squad-name-in { max-width: 320px; }
+.kinds, .cols { display: flex; flex-wrap: wrap; gap: 7px; }
+.kind { display: flex; flex-direction: column; align-items: center; border: 3px solid var(--edge); border-radius: 12px; padding: 2px 8px 6px; background: #4a625b; color: #f1ead4; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.kind canvas { width: 68px; height: 68px; }
+.kind[aria-pressed="true"] { background: var(--accent-fill); color: var(--edge); }
+.kind:disabled { background: #3b4f49; color: #a9b8b1; cursor: not-allowed; }
+.kind:disabled canvas { opacity: 0.4; }
+.cols { max-width: 270px; }
+#menuKeys h3 { margin-top: 18px; }
+.col-btn { width: 46px; height: 46px; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; }
+.col-btn canvas { width: 46px; height: 46px; display: block; }
+.col-btn[aria-pressed="true"] { box-shadow: 0 0 0 4px #fff6dc; }
+.col-btn:disabled { opacity: 0.28; cursor: not-allowed; }
+/* the cellar: what is dealt, with the way to the last one and the next one on either side */
+.cellar-two { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px 26px; align-items: start; }
+.look { position: relative; }
+.look-pic { display: block; width: 100%; aspect-ratio: 16 / 8.4; border: 4px solid var(--edge); border-radius: 10px; background: #16211f; }
+.look.busy .look-pic { filter: brightness(0.45); }
+.look-wait { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700; font-size: 26px; -webkit-text-stroke: 5px var(--edge); paint-order: stroke fill; pointer-events: none; }
+.look.busy .look-wait { display: flex; }
+.look-go { position: absolute; top: 50%; width: 54px; height: 54px; margin-top: -27px; padding: 0; border: 3px solid var(--edge); border-radius: 50%; background: var(--accent-fill); color: var(--edge); cursor: pointer; box-shadow: 0 3px 0 var(--edge); }
+.look-go svg { width: 30px; height: 30px; display: block; margin: auto; fill: currentColor; stroke: currentColor; stroke-width: 3; stroke-linejoin: round; }
+.look-go:hover:not(:disabled) { background: #ffc053; }
+.look-go:active:not(:disabled) { transform: translateY(3px); box-shadow: none; }
+.look-go:disabled { background: #75715f; color: #3c352c; box-shadow: none; cursor: default; }
+.look-go.prev { left: 10px; }
+.look-go.next { right: 10px; }
+.look-say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-top: 8px; }
+.look-say b { font-family: var(--font-display); font-size: 20px; line-height: 1.15; }
+.maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 9px; }
+.map-btn { display: flex; flex-direction: column; text-align: left; border: 3px solid var(--edge); border-radius: 10px; padding: 0; overflow: hidden; background: #4a625b; color: #f1ead4; font: inherit; cursor: pointer; }
+.map-btn canvas { width: 100%; height: auto; display: block; border-bottom: 3px solid var(--edge); }
+.map-btn b { padding: 4px 8px 5px; font-size: 13.5px; line-height: 1.15; }
+.map-btn .map-room { padding: 0 8px 5px; font-size: 12px; font-weight: 600; color: #ffc4a8; margin-top: -3px; }
+.map-btn:hover:not(:disabled):not(.on) { background: #5e7a72; }
+.map-btn.on { background: var(--accent-fill); color: var(--edge); }
+.map-btn.on .map-room { color: #7a2412; }
+.map-btn:disabled { cursor: default; }
+.map-btn:disabled:not(.on) { background: #3b4f49; color: #a9b8b1; }
+/* behind the bar: every weapon on its shelf, and the one picked out written up underneath */
+.bar-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 300px); gap: 14px 22px; align-items: start; }
+.shelf { margin-bottom: 12px; }
+.shelf h4 { margin: 0 0 3px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.shelf-row { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 6px 0; border-bottom: 9px solid #b87a42; border-radius: 0 0 5px 5px; box-shadow: 0 3px 0 var(--edge), 0 -1px 0 var(--edge) inset; }
+.arm { position: relative; width: 58px; height: 60px; padding: 0 0 2px; border: 0; border-radius: 9px 9px 0 0; background: none; cursor: pointer; }
+.arm canvas { width: 50px; height: 50px; }
+.arm:hover { background: rgba(255, 246, 220, 0.12); }
+.arm[aria-pressed="true"] { background: rgba(255, 246, 220, 0.24); }
+.arm.out canvas { opacity: 0.25; filter: grayscale(1); }
+.arm.later canvas { opacity: 0.55; }
+.arm-tag { position: absolute; right: 0; top: 0; padding: 1px 5px; border: 2px solid var(--edge); border-radius: 8px; background: #f1e3bd; color: var(--edge); font-size: 11px; font-weight: 700; line-height: 1.2; }
+.arm.out .arm-tag { background: #c2503a; color: #fff6dc; }
+.arm-say { position: sticky; top: 0; padding: 12px 14px; border: 3px solid var(--edge); border-radius: 12px; background: #f1e3bd; color: #3a2a1e; font-size: 14.5px; line-height: 1.4; }
+.arm-say h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 21px; color: var(--edge); }
+.arm-say h3 canvas { width: 56px; height: 56px; flex: none; }
+.arm-say p + p, .arm-say .seg { margin-top: 8px; }
+.arm-say .seg button:not(.on), .arm-say .seg button:first-child:not(.on) { background: #d8c795; color: #3a2a1e; }
+.arm-say .seg button:disabled:not(.on) { background: #d8c795; color: #85775d; }
+/* the keys */
+.keygrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 4px 34px; margin: 8px 0; }
+.keyrow { display: flex; align-items: center; gap: 7px; min-height: 42px; }
+.key-does { flex: 1; min-width: 0; font-weight: 600; }
+.keycap { min-width: 52px; max-width: 108px; min-height: 36px; padding: 4px 9px; border: 3px solid #26140f; border-radius: 9px; background: #f1e3bd; color: #26140f; font-weight: 700; font-size: 14px; line-height: 1.1; box-shadow: inset 0 -4px 0 #cbb682; cursor: pointer; }
+.keycap:hover { background: #fff6df; }
+.keycap.none { background: transparent; border-style: dashed; border-color: currentColor; color: var(--muted); box-shadow: none; opacity: 0.8; }
+.keycap.wait { background: #eaa532; box-shadow: none; color: #26140f; border-style: solid; }
+.key-clear { width: 26px; height: 30px; border: 0; padding: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.key-clear:disabled { visibility: hidden; }
+.key-note { min-height: 1.5em; }
+.pause-card .keyboard .setting { margin-top: 4px; }
+.pause-card h3 { margin-top: 14px; font-family: var(--font-display); font-weight: 700; font-size: 20px; }
+.pause-card > .btn { margin-top: 10px; }
+/* what has been played */
+.past-two.on { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 18px 36px; align-items: start; }
+.past-two h2, .scr-work h2 { font-family: var(--font-display); font-weight: 700; font-size: 21px; line-height: 1.1; color: #ffcf6b; margin-bottom: 6px; }
+.replays li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-bottom: 2px solid var(--line); }
+.replays li:last-child { border-bottom: 0; }
+.replays .what { flex: 1 1 200px; min-width: 0; }
+.replays .what strong { display: block; }
+.replays .what span { color: var(--muted); font-size: 13px; }
+.scr-work { display: none; margin-top: 18px; }
+.scr-work.on { display: block; }
+.scr-work .row, .scr-work .hint, .scr-work .stepper { margin-top: 8px; }
+.menu .rules { max-width: 76ch; font-size: 15px; color: var(--ink); display: block; }
+/* on a phone the chalkboard takes the lot */
+.m-tall .board, .m-short .board { left: 2px; right: 2px; top: 2px; bottom: 2px; padding: 20px 20px 16px; gap: 6px; }
+.m-tall .board-head { flex-wrap: wrap; }
+.m-tall .board-head h2, .m-short .board-head h2 { font-size: 24px; }
+.m-tall .plank.back, .m-short .plank.back { height: 38px; padding: 0 14px 5px 20px; font-size: 16px; }
+.m-tall .board-head .hint { margin: 0; text-align: left; flex-basis: 100%; }
+.m-short .board-head .hint { font-size: 12.5px; }
+.m-tall .lineup { grid-template-columns: 1fr 1fr; row-gap: 14px; }
+.m-tall .slot-pic, .m-tall .slot-pic canvas { height: 104px; }
+.m-tall .slot-pic canvas { width: 104px; }
+.m-tall .slot.empty .slot-pic { height: 26px; }
+.m-tall .squad-four { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.m-tall .cellar-two, .m-tall .bar-two { grid-template-columns: minmax(0, 1fr); }
+.m-tall .bar-two > .arm-say { order: -1; z-index: 2; }
+.m-tall .arm { width: 52px; height: 54px; }
+.m-tall .arm canvas { width: 44px; height: 44px; }
+.m-tall .setting-name { min-width: 8em; }
+.m-short .slot-pic, .m-short .slot-pic canvas { height: 92px; }
+.m-short .slot-pic canvas { width: 92px; }
+.menu.touch .seg button, .menu.touch .btn { min-height: 40px; }
+.menu.touch .key-clear { width: 36px; height: 40px; }
+/* The controls: in the pop-up from the controller button, and in the pause menu. */
+.ctl-list { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 13px; color: var(--muted); }
+.ctl-list dt { white-space: nowrap; color: var(--ink); font-weight: 600; }
+.ctl-list dd { margin: 0; }
+kbd { font: inherit; font-size: 12px; font-weight: 700; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; background: var(--panel); color: var(--ink); }
+
+.squad { padding: 8px 12px; background: var(--panel); border-radius: 8px; border-left: 6px solid var(--line); }
+.squad.up { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+.squad.out { opacity: 0.55; }
+.squad-head { display: flex; align-items: baseline; gap: 8px; }
+.squad-name { font-weight: 700; overflow-wrap: anywhere; }
+.squad-who { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.squad-num { margin-left: auto; font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+.snacks { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; font-size: 13px; }
+.snack { display: grid; grid-template-columns: 5.2em 1fr 2.4em; gap: 8px; align-items: center; }
+.snack .hp { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.snack .hp i { display: block; height: 100%; border-radius: 4px; }
+.snack .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.snack.gone { color: var(--muted); text-decoration: line-through; }
+.squad-sub { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 3px; }
+.squads { display: flex; flex-direction: column; gap: 6px; }
+
+.seat .side-btn { min-width: 34px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.setting-name { font-weight: 600; min-width: 9.5em; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+th { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+td.num-col, th.num-col { text-align: right; width: 64px; font-variant-numeric: tabular-nums; }
+td.num-col.big { font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1; }
+td.who { font-weight: 600; overflow-wrap: anywhere; }
+.past { display: flex; flex-direction: column; font-size: 13.5px; border-top: 1px solid var(--line); }
+.past li { padding: 6px 2px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.past .n { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 8px; }
+.rules p { margin-bottom: 8px; }
+/* By touch: a stick and four buttons over the picture, bottom left and bottom right (co-tall: the
+   screen is held upright; co-small: a phone). They look like things off the bar: a beer mat with a
+   bottle top on it, and pump badges. */
+.fingers { display: none; }
+.co-touch .fingers { display: grid; }
+.co-touch .keys { display: none; }
+.co-touch .cellar { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.co-touch .pop, .co-touch .pause-card, .co-touch .rack.float { touch-action: pan-y; }
+body.co-play.co-touch #cv { margin: 0 auto; }
+.pad { position: absolute; inset: 0; z-index: 2; pointer-events: none; line-height: 1.1; transition: none; }
+.pad > * { pointer-events: auto; position: absolute; touch-action: none; }
+.pad.idle { opacity: 0.4; }
+.stick { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; border: 3px solid #26140f; background: rgba(241, 227, 189, 0.5); }
+.stick svg { position: absolute; inset: -3px; width: 132px; height: 132px; fill: #26140f; opacity: 0.75; }
+.stick-top { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; border: 3px solid #26140f; background: #d9892b; box-shadow: inset 0 0 0 6px #f0b04a; }
+.stick.held { background: rgba(241, 227, 189, 0.72); }
+.pad-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; width: 62px; height: 62px; padding: 0; border: 3px solid #26140f; border-radius: 50%; background: #f1e3bd; color: #26140f; font-weight: 700; font-size: 12px; cursor: pointer; }
+.pad-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.pad-btn:disabled { opacity: 0.45; }
+.pad-btn.held { transform: scale(0.94); background: #fff6df; }
+.pad-fire { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 90px; height: 90px; background: #e09a2b; font-family: var(--font-display); font-size: 23px; }
+.pad-fire.held { background: #f0b04a; }
+#padJump { right: calc(max(14px, env(safe-area-inset-right)) + 100px); bottom: max(14px, env(safe-area-inset-bottom)); }
+#padFlip { right: calc(max(14px, env(safe-area-inset-right)) + 82px); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
+.pad-gun { right: calc(max(14px, env(safe-area-inset-right)) + 6px); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 102px); width: 66px; border-radius: 14px; font-size: 11.5px; }
+.pad-gun canvas { width: 32px; height: 32px; }
+.pad-gun .left { position: absolute; right: -6px; top: -6px; min-width: 20px; padding: 0 4px; border-radius: 10px; background: #26140f; color: #fff6df; font-size: 12px; line-height: 20px; text-align: center; }
+.co-touch .icon-btn { width: 42px; height: 42px; }
+.co-touch .icon-btn.small { width: 38px; height: 38px; }
+.co-touch .corner { top: var(--row, 60px); bottom: auto; }
+.co-touch .view { left: auto; right: 146px; top: calc(var(--row, 60px) + 2px); bottom: auto; min-height: 34px; padding: 4px 14px; font-size: 13.5px; }
+.co-touch .cellar-cover:not([hidden]) ~ .corner, .co-touch .cellar-cover:not([hidden]) ~ .view { display: none; }
+.co-touch .pop { top: 60px; }
+.co-touch .dock { left: 154px; right: 184px; bottom: 12px; }
+.co-touch .dock .opts { max-width: 100%; padding: 5px 10px; font-size: 13.5px; }
+.co-touch .dock .opts .key { display: none; }
+.co-touch .dock .opts .tip { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-width: none; margin: 0 auto; padding: 5px 10px; border-radius: 10px; background: rgba(16, 26, 24, 0.86); font-size: 13px; pointer-events: none; }
+.co-touch .dock .spot { color: #ffd27a; font-weight: 600; }
+.co-touch .seg button { min-width: 40px; min-height: 38px; padding: 4px 9px; font-size: 13.5px; }
+.co-touch .seg .turn-now { padding: 3px 8px; min-width: 8.5em; }
+.co-touch .save-replay { bottom: 44px; }
+@media (max-height: 460px) {          /* a phone on its side: the settings on one line, the name left to the hint and the Weapons button */
+  .co-touch:not(.co-tall) .dock .opts { gap: 4px 12px; padding: 4px 8px; }
+  .co-touch:not(.co-tall) .dock .opts .in-hand:has(+ .setting) { display: none; }
+  .co-touch:not(.co-tall) .seg button { min-width: 36px; min-height: 36px; padding: 4px 7px; }
+}
+/* The weapons by touch: every one a tile with its name, in their groups, over the whole screen. */
+.co-touch .dock:has(.rack.float) { inset: 0; z-index: 5; justify-content: center; background: rgba(10, 16, 15, 0.6); }
+.co-touch .dock:has(.rack.float) .opts { display: none; }
+.co-touch .dock .rack.float { flex-flow: row wrap; justify-content: flex-start; align-content: flex-start; gap: 5px 8px; max-width: min(860px, calc(100% - 12px)); max-height: calc(100% - 12px); padding: 8px 52px 10px 10px; border-radius: 12px; }
+.co-touch .dock .rack.float .rack-sec { flex-flow: column; gap: 2px; }
+.co-touch .dock .rack.float .rack-h { padding-top: 0; font-size: 11px; }
+.co-touch .dock .rack.float .rack-row { flex: none; gap: 4px; }
+.co-touch .dock .rack.float .wpn { flex-direction: column; justify-content: flex-start; gap: 1px; width: 68px; min-height: 62px; padding: 3px 2px 2px; font-size: 10.5px; line-height: 1.1; text-align: center; }
+.co-touch .dock .rack.float .wpn canvas { width: 28px; height: 28px; }
+.co-touch .dock .rack.float .wpn .left { position: absolute; right: 4px; top: 2px; font-size: 11.5px; }
+.co-touch .dock .rack.float .wpn .left.inf { display: none; }
+.co-touch .dock .rack.float .wpn.locked { opacity: 0.8; }
+.co-touch .dock .rack.float .wpn.locked canvas { opacity: 0.22; }
+.co-touch .dock .rack.float .wpn.locked .name { opacity: 0.6; }
+.co-touch .dock .rack.float .wpn.locked .left { left: 0; right: 0; top: 9px; font-size: 13px; color: var(--ink); }
+.rack-shut { position: absolute; z-index: 6; top: 8px; right: 8px; background: #e09a2b; color: #26140f; }
+/* A phone: the sound, music and talk buttons are in the pause menu, so the picture keeps the room. */
+.co-small .corner { display: none; }
+.co-small .dock .opts .in-hand:has(+ .setting) { display: none; }
+.co-small .dock .opts { gap: 4px 12px; }
+.co-small .view { right: 100px; }
+/* Held upright: the weapon's settings go above the stick, beside the Weapons button. */
+.co-tall .dock { left: 10px; right: 94px; bottom: 156px; align-items: flex-start; justify-content: flex-end; }
+.co-tall .dock .opts { justify-content: flex-start; }
+.co-tall .dock .opts .tip { right: -84px; }
+.co-small.co-tall .view { right: 10px; }
+</style>
+</head>
+<body>
+<div id="workBanner" class="work" hidden>
+  <strong class="work-tag">Work time</strong>
+  <span id="workText" role="status" aria-live="polite"></span>
+  <span id="workClock" class="work-clock" role="timer" aria-live="off"></span>
+</div>
+
+<main id="menu" class="menu" aria-label="Start menu">
+  <canvas id="menuCv" class="menu-cv" aria-hidden="true"></canvas>
+  <section id="menuHome" class="home">
+    <h1 class="unseen">Chucking Out Time</h1>
+    <div id="menuPost" class="post">
+      <div id="actions" class="planks-go"></div>
+      <nav id="menuNav" class="planks" aria-label="Menu"></nav>
+    </div>
+    <div class="home-note">
+      <div id="banner" class="banner" role="status" aria-live="polite">Opening the cellar&hellip;</div>
+      <p id="actionHint" class="hint"></p>
+      <p id="menuSum" class="hint sum"></p>
+    </div>
+    <div id="menuBars" class="menu-bars"></div>
+  </section>
+  <section id="board" class="board" aria-labelledby="boardTitle" hidden>
+    <canvas id="boardCv" class="wood" aria-hidden="true"></canvas>
+    <header class="board-head">
+      <button type="button" id="boardBack" class="plank back"><canvas class="wood" aria-hidden="true"></canvas><span>Back</span></button>
+      <h2 id="boardTitle" tabindex="-1"></h2>
+      <span id="boardWho" class="hint"></span>
+    </header>
+    <div id="boardBody" class="board-body">
+      <div id="scrTeams" class="scr"></div>
+      <div id="scrSquad" class="scr"></div>
+      <div id="scrCellar" class="scr"></div>
+      <div id="scrRules" class="scr"></div>
+      <div id="scrBar" class="scr"></div>
+      <div id="scrKeys" class="scr">
+        <div id="menuSound" class="row"></div>
+        <div id="menuKeys"></div>
+      </div>
+      <div id="scrPast" class="scr past-two">
+        <section id="replaysBox" aria-label="Saved replays" hidden></section>
+        <section id="winsBox" hidden></section>
+      </div>
+      <div id="scrHow" class="scr">
+        <div class="rules">
+            <h3>The idea</h3>
+            <p>One to four players. Take a seat at the table. Each player runs a squad of bar snacks, and the last squad with a snack standing wins. On your own you play the computer; the lobby host can also add computer squads to a bigger table, up to four squads in all.</p>
+            <p>The first to sit down is the lobby host and sets the match up from the boards on the start menu: computer squads and how well they play (low, medium, high or pro), every squad for itself or two teams, which cellar, snacks a squad (2 to 4), turn time (20 to 45 seconds), when the flood starts, and which weapons are behind the bar.</p>
+            <p>Your squad is yours to dress. Change squad, on the Teams board, gives it a name, picks which snacks they are and the colour they wear, and names each one. It is kept in your browser and comes to the table with you every time. No two squads can be the same snack or the same colour, so whoever sat down first keeps theirs. The host can dress the computer's squads too.</p>
+            <h3>Cellars</h3>
+            <p>The cellar board shows the very cellar the next match is in. The arrows either side go on to another one, as many times as you like, and back to the ones before. Leave it on a new one each match, or keep the one you have. Built to order makes a new one every time: pick a size (small for up to 8 snacks, medium for 12, large or XL for 16) and a look (cellar, beer garden or brewhouse, or any), and the layout is dealt at random from thirteen: sheer cliffs with cracks down to the beer, floors stacked up with shelter under each, tall stacks standing in the beer, rock arches, rolling ground (gentle, jagged, stepped or one big valley) that has slipped in places, flat-topped islands, tiers of racking, solid ground with tunnels, floating islands over a deep flood, one big terraced mountain, a cave with a rock roof, lots of little islands, or a deep canyon between two plateaus. Most cliffs jut out at the top and are hollowed out underneath, and the tall ones have ledges part of the way down, so there is always somewhere to be knocked off, and sometimes somewhere to land. Cliffs, stacks, rolling ground, islands, racking, archipelagos, the mountain and the canyon all have a chain of small rocks floating across them, near enough to each other to swing between on a Beer Line, and some have bigger rocks too. A few have thin bridges, which bangs can break. Many have dens dug out under the ground where some snacks start the match: most have a passage up to the open, the rest you dig or blast your way out of. Airstrikes always drop from the very top of the cellar wherever you click, even down low or over the beer, and hit the first thing in their way: a ledge, an overhang or a bridge over the spot takes the hit instead. The one thing they come through is a cave's rock roof, as crates do. Islands and lots of little islands get a bridge across nearly every deep notch between them. With teams, or with just two squads, the host can turn on tower defence: a channel of beer splits the cellar in two with a tower on each side, and each side starts on its own ground, one snack of each squad up in its tower.</p>
+            <p>There are also ten named cellars, from the small Snug to three islands or two tiers of racking, and some big ones for a full table: the Deep Cellar, solid ground with tunnels and caverns through it; the Beer Garden, a wide lawn after dark with trees and picnic benches; the Brewhouse, hills of malt round the coppers, where the flood is porter; the Long Drop, all cliffs and cracks; the Back Stairs, floors stacked one over another; and the Stillage, tall stacks standing in the beer. Each is laid out afresh every match, and the board says when one is short of room for your line-up. Any of these deals one of the named cellars with room for everyone. Any of them can be walled in: brick down both sides and across the top (a fence in the garden, steel plate in the brewhouse) that nothing blows away and nothing leaves. The bigger cellars scroll to follow the action, the picture held back far enough to see a good stretch either side. Look around with the mouse, or press M to see the whole cellar. In a match the picture fills the window, and shows more of the cellar across on a wide screen. In the bigger cellars everything launched or thrown goes further at full power, so a full throw still crosses most of the cellar.</p>
+            <h3>A turn</h3>
+            <p>Squads take turns, and inside a squad the snacks take theirs. On your turn you move one snack: walk, jump, jump again in the air, or backflip. Then pick a weapon, aim and fire before the clock runs out. Hold Space and the cone of beer grows and shrinks until you let go: the bigger it is, the harder the shot.</p>
+            <p>After you fire you get 4 seconds to get clear, then the turn ends. It also ends at once if your own snack is hurt, so mind long drops and your own bangs.</p>
+            <h3>Getting hurt</h3>
+            <p>Every bang takes a round bite out of the cellar and throws up lumps of floor. Snacks start on 100. A direct hit does a weapon's full damage, 50 for a Cork Popper, and less the further away the bang. A snack on nothing, or in the beer, is out. One knocked out on dry land swells up and goes off like a small bang of its own, hurting and shoving any snack beside it, so one going out can take the next one with it. It leaves its empty glass behind, which falls, gets blown about and sinks like anything else. When a snack goes out to anything smaller than a big bang, the picture closes in on it while it goes, and a snack knocked a long way, or off the edge, has the picture go with it.</p>
+            <p>A turn with a knock-out worth seeing again is shown once more at half speed before the next turn: two or more of the other side in one go, a shot that bounced its way there or was turned round by the draught, one from a long way off, and the one that wins the match, unless the beer coming up did it. Click or press Space to skip it.</p>
+            <p>A snack knocked flying keeps going when it lands: it skids along the ground, slides down anything steep, and goes over an edge if it gets that far. No snack can stand on ground steeper than a steep bank or hang over an edge with nothing under its middle; it slips off. A Fizz Bomb or Last Orders Bell bounces off any snack or crate it hits, and one rolling downhill stops against the snack or crate in its way. A cork, a peanut or anything dropped from above goes off against a crate, as it does against a snack.</p>
+            <p>Snacks never push each other. One that walks into another climbs up and over it and carries on down the far side, as long as there is room over there (against a wall it stops). A snack can jump onto another one's head and stand there, and one knocked flying into another thuds off it and leaves it where it is.</p>
+            <p>Each snack keeps its own weapon: whatever it held at the end of its last turn is in its hands at the start of its next one.</p>
+            <h3>Beer, draught and fire</h3>
+            <p>Spilt beer runs downhill, pours over edges and pools in holes and dips. Wading through a deep puddle is slow, and a snack with its head under the beer is out, just as in the flood. Puddles stay from turn to turn, soaking away a little at the end of each. Beer puts out a flame. Three weapons spill it: Round on the House drops five full pints that slop beer as they fall (more in a strong draught) and smash where they land; the Beer Hose sprays for two seconds over a short reach, shoving any snack it hits and filling holes, and you can aim up and down while it runs; the Slops Bucket bursts where it lands and tips out a wave of beer. The computer squads do not use them yet.</p>
+            <p>The draught changes every turn. The arrow at the top shows which way it blows and the number how hard. It carries corks and peanuts. Thrown things ignore it, and Flaming Shots and Darts Night always come down in a row across the spot you click, the middle one on it, whatever the draught. Where the rest of the row lands is for you to judge.</p>
+            <h3>Weapons and buttons</h3>
+            <p>The weapons sit along the bottom of the picture; Tab opens the rack out with their names. Some weapons have settings, shown just above the rack when you pick them: a fuse length, how much it bounces, or which way it comes in. Each snack remembers its own aim, fuse, bounce and the rest from its last turn, and a mark shows how big the cone was for its last shot. The host can leave a weapon out of a match or have it unlock part way through.</p>
+            <p>The keys named here are the usual ones, and every one of them can be changed under Controls and sound, or from the pause menu in the middle of a match. There are two sets to start from, one laid out for a PC and one for a laptop, and yours are kept in your browser.</p>
+            <p>On a phone or a tablet there is a stick bottom left and Fire, Jump, Flip and Weapons bottom right. The stick does one thing at a time: left and right walk, up and down aim, and a gentle push is slow. Hold Fire for power and lift to let go. Weapons opens every weapon at once; tap one to take it. With a weapon that needs a spot, tap the picture to pick it, then press Fire or Place, so a stray tap never sets one off. Drag the picture to look around and use two fingers to zoom. It works held upright or on its side, and the button with the four corners, top right, fills the whole screen with it (an iPhone does not allow that). On a phone the sound and music buttons are in the pause menu. The controller button top right has the full list.</p>
+            <p>Each Flaming Shot throws up a flame that drifts down on the draught and burns where it lands. A flame burns any snack that touches it and makes it hop out, but does not end the turn. Flames burn until the next round is over, getting smaller as they go, fall again (with the draught) if the ground goes from under them, and go out in the beer. A flame that has burnt snacks three times in a turn goes out, so nobody gets batted between two flames until they are out. A flame that has settled scorches into the ground at the end of every turn: it sinks slowly through solid ground and burns through a bridge or a shelf by the next turn, then drops through the hole.</p>
+            <h3>Some weapons in full</h3>
+            <p>A Bottle Top is dropped at your feet and sets itself two seconds later. After that any snack that goes near it, yours included, starts it fizzing. It hops and flashes, and goes off straight away or up to five seconds later: nobody can tell which, so getting past one is a gamble. A bang or a flame close by sets it off too. Knocked or blown about, a bottle top bounces like a rugby ball, high or low and off to either side depending on how it lands, and rolls down any slope it ends up on; its fuse only starts once it has stopped, so a lit one can roll a long way down a hill before it goes off. The host can have one to five scattered on the floor at the start.</p>
+            <p>Six more came in later. The Beer Line fires a line the way you aim; it catches on the first ground it reaches and you swing from it with left and right, climb or let out line with up and down, and let go with Space or Enter, then cast again in mid air as often as you like. While you hang on it, B (or a click on the Bottle Top in the rack) drops a bottle top from under you, going the way you are going; that is your shot for the turn, and you have the usual 4 seconds to swing clear or let go. The line bends round any corner it swings onto and straightens again as you come back. Push left and right in time with the swing to build it up, right over the top if there is room; climbing as you swing makes you faster. You keep your speed when you let go, so the end of a good swing throws you a long way. It uses one line a turn and your turn goes on after. The Tap Turret stands where you put it down and, once a turn, squirts three shots at the first snack of the other side that moves near it in its sight; a couple of good bangs set it off. The Fridge Magnet sticks where you click for two rounds and pulls (red) or pushes (blue) shots, bottle tops on the move and snacks in the air; two bangs knock it down. The Runaway Pork Pie trots off from your feet, hopping over things; Space sends it up in the air, left and right steer it (right turns it clockwise), and Space again sets it off, as does hitting anything. The Wheelie Bin drops on the spot you click and smashes down through the ground, going off each time it lands. The Stink Bomb bursts into a green cloud that drifts on the draught: a snack it touches loses 10 and feels rough, losing 5 more at the end of each of its own turns (never the last one) until a Hair of the Dog or a first aid crate puts it right. The computer squads throw stink bombs and drop wheelie bins, but leave the other four to you.</p>
+            <p>Two more are for snacks that dig in. The Angry Wasp: click a snack to pick it out (the ring shows who), then fire it like a cork. For half a second it flies the way you sent it, then it turns after that snack, or with none picked the nearest one of the other side, as hard as it can, and it darts about now and then like a wasp. It pulls up when it is about to fly into the ground, but it cannot turn on the spot and the draught still pushes it, so a snack well dug in can still get away with it. The Jukebox Rumble, a special that unlocks later on, shakes the whole cellar for two and a half seconds: every snack of the other side loses 10, and every snack standing, yours included, is bounced about, mostly towards the lower side of where it stands: one within a snack's width or two of an edge will very likely go over, one well in from it stays, and one tucked under a lip can be shaken out. It ends your turn. From medium up the computer squads use both.</p>
+            <p>Two more are in from the start. The Beer Garden Brolly: Space puts it up, on the ground or in the air, and Space again takes it down; only the first time up in a turn uses one. Walk or jump off anything high with it up and you float down slowly and land without a scratch. The draught carries you, and left and right steer you: well in a light draught, less as it gets up, and not at all in the strongest. It folds when you land or get knocked about, and your turn goes on. The Shell Spitter spits a burst of twelve peanut shells the way you aim, a fifth of a second apart, and you can aim up and down while it goes. Each shell that hits stings for 4 and shoves the snack a little further, so a full burst close up does about 30 and can see a snack off an edge; past about two snack lengths most of it misses. The computer squads use the Spitter when it can push someone off, not the Brolly.</p>
+            <p>Three more for a proper bar fight, all in from the start. The Landlord's Bat hits everyone right in front of you for 30 and sends them the way you aim, anywhere from level to nearly straight up. About 45 degrees carries furthest, and it is made for ledges. It also knocks bottle tops away without setting them off, and sends a spirit cask flying with its fuse lit. The Knuckle Sandwich is a leaping uppercut for 30: you go up fist first, through a shelf or a thin bit of ground if there is one over you, and any snack you catch goes up higher still. The Vindaloo Blast is a ball of fire thrown off both hands. It goes dead straight for about eight snack widths, up or down a little if you aim it, and the first snack it reaches loses 30 and is shoved a good way along, but not up as high as the other two would send it. It lights casks and starts bottle tops fizzing, stops at a wall and goes out in beer. The computer squads use the bat and the punch when they are next to someone, and the blast from a little further off.</p>
+            <h3>Around the cellar</h3>
+            <p>The snacks talk. They pipe up when their turn starts, when someone dawdles or the clock runs down, when they are hit, when a shot misses, when their own side catches them, when they knock a snack out or are knocked out, when they pick up a crate and when they win. Each line shows in a bubble over the snack and is said in a voice of blips pitched for its squad. Everyone at the table sees the same lines. The speech button in the corner, or Voices in the menu, turns them off; with sound off the bubbles still show.</p>
+            <p>Spirit casks stand about the floor in most cellars (the host can have none, a few or plenty). A bang near one, a flame touching it, or a squirt or shell hitting it lights it, and a moment later it goes off like a cork, 32 at the middle, and throws burning spirits out along the floor either side, which burn like the flames from Flaming Shots. One going off can set off the next. A cask that falls in the beer is lost.</p>
+            <p>Once a round, after every squad still in has had its go, a crate floats down, never during a go: a green cross is 25 health, a question mark is one more of a weapon you can run out of. Walk into one to take it, and do not hang about: a flame burns a crate up, one in beer deep enough to cover it is lost, and what was in it goes too.</p>
+            <p>After eight minutes of play, unless the host picks another time, a pipe bursts. From then the beer comes up once a round, after every squad has had a go, and further each time, until the match is settled. The picture shows how long is left.</p>
+            <p>A shot worth seeing again is shown at half speed before the next turn. Anyone at the table can save it while it plays, or save the last turn from the pause menu or the end of the match. Saved replays are on the start menu for everyone at the games to watch.</p>
+            <h3>At the table</h3>
+            <p>Any player in the match can pause it, with the button top right, P or Esc. The clock stops for everyone until someone carries on. The pause menu also has the controls, the sound and music switches, and the ways to end your turn, leave or end the match.</p>
+            <p>Miss two turns in a row with the page shut and your squad leaves the pub. Each player's page runs their own turn, on trust.</p>
+            <p>Work time: the host can put a time limit on play. When it runs out nobody can start a match until the host reopens the table. A match already running finishes.</p>
+        </div>
+      </div>
+      <section id="workBox" class="scr-work" hidden></section>
+    </div>
+    <p id="boardFlash" class="warn" role="status"></p>
+  </section>
+  <div class="menu-corner">
+    <span id="roundLabel" class="round"></span>
+    <span id="conn" class="chip">Connecting</span>
+    <button type="button" id="voiceBtn2" class="icon-btn small" aria-label="Snacks talking" aria-pressed="true"></button>
+    <button type="button" id="musicBtn2" class="icon-btn small" aria-label="Music" aria-pressed="true"></button>
+    <button type="button" id="soundBtn2" class="icon-btn small" aria-label="Sound effects" aria-pressed="true"></button>
+  </div>
+</main>
+
+<div class="layout">
+    <div id="arena" class="arena">
+      <div id="cellar" class="cellar">
+        <canvas id="cv" width="1440" height="810" tabindex="0" aria-label="The cellar: a picture of the match. Each squad's health is a coloured line along the top."></canvas>
+        <div id="dock" class="dock">
+          <div id="opts" class="opts" hidden></div>
+          <div id="rack" class="rack" role="group" aria-label="Weapons" hidden></div>
+        </div>
+        <div id="pad" class="pad" hidden>
+          <div id="stick" class="stick" role="img" aria-label="Stick: push left or right to walk, up or down to aim">
+            <svg viewBox="0 0 132 132" aria-hidden="true"><path d="M66 13l8 10H58zM66 119l8-10H58zM13 66l10-8v16zM119 66l-10-8v16z"/></svg>
+            <i id="stickTop" class="stick-top"></i>
+          </div>
+          <button type="button" id="padGun" class="pad-btn pad-gun">Weapons</button>
+          <button type="button" id="padFlip" class="pad-btn" aria-label="Backflip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 19c1.8-6-.5-13-6.5-13C7.5 6 5 9.5 5 13"/><path d="M1.8 10.500L5 14l3.5-3.200"/></svg><span class="pad-word">Flip</span></button>
+          <button type="button" id="padJump" class="pad-btn" aria-label="Jump. Again in the air for a second jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6"/><path d="M6.5 11L12 5.5 17.5 11"/></svg><span class="pad-word">Jump</span></button>
+          <button type="button" id="padFire" class="pad-btn pad-fire" aria-label="Fire. Hold for power with a launched or thrown weapon"><span id="padFireText">Fire</span></button>
+        </div>
+        <button type="button" id="rackShut" class="icon-btn rack-shut" aria-label="Close the weapons" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div id="cover" class="cellar-cover" hidden></div>
+        <div id="handBox" class="cellar-cover hand-cover" hidden></div>
+        <div id="filmBtns" class="hud-btns" hidden>
+          <button type="button" id="filmClose" class="icon-btn" aria-label="Stop the replay" title="Stop the replay (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <button type="button" id="saveReplay" class="btn save-replay" hidden>Save this replay</button>
+        <div id="hudBtns" class="hud-btns" hidden>
+          <button type="button" id="fullBtn" class="icon-btn" aria-label="Full screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg></button>
+          <button type="button" id="pauseBtn" class="icon-btn" aria-label="Pause the match" title="Pause the match (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg></button>
+          <button type="button" id="ctlBtn" class="icon-btn" aria-label="Controls" title="Controls" aria-expanded="false" aria-controls="ctlPop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 8h9a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.2 2.2 0 0 1-3.8 1l-2.2-2.3h-4.4l-2.2 2.3a2.2 2.2 0 0 1-3.8-1l-.7-3.4A4.5 4.5 0 0 1 7.5 8z"/><path d="M8 11v3M6.5 12.5h3"/><path d="M15.5 11.5h.01M17.5 13.5h.01"/></svg></button>
+        </div>
+        <div id="ctlPop" class="pop" role="dialog" aria-label="Controls" hidden>
+        <h2>Controls</h2>
+        <dl class="ctl-list fingers">
+          <dt>Stick</dt><dd>Left and right walk, up and down aim. It does one at a time. A gentle push is slow, for the edge of a ledge or a fine aim.</dd>
+          <dt>Fire</dt><dd>With a launched or thrown weapon, hold it for power and lift to fire. Anything else goes on the press.</dd>
+          <dt>Jump</dt><dd>Jump, and again in the air for a second jump</dd>
+          <dt>Flip</dt><dd>Backflip</dd>
+          <dt>Weapons</dt><dd>Opens them all. Tap one to take it in hand.</dd>
+          <dt>Tap the picture</dt><dd>With a strike, a hop, a shelf or a magnet, picks the spot. Tap again or drag the marker to move it, then press Fire or Place. With the Angry Wasp, picks the snack it goes after.</dd>
+          <dt>Drag the picture</dt><dd>Look around the cellar. The next move brings it back.</dd>
+          <dt>Two fingers</dt><dd>Zoom in and out</dd>
+          <dt>The corners button</dt><dd>Full screen, top right, where the phone allows it. An iPhone does not.</dd>
+          <dt>On a Beer Line</dt><dd>The stick swings you and climbs, Fire lets go, and the Weapons button drops a bottle top</dd>
+        </dl>
+        <dl id="keyList" class="ctl-list keys"></dl>
+        <p class="hint keys">Change the keys from the pause menu, or on the start menu under Controls and sound. Each snack remembers its aim, fuse and bounce from its last turn, and a mark across the line of fire shows how hard it last fired.</p>
+        </div>
+        <div id="pauseBox" class="pause-box" hidden></div>
+        <button type="button" id="viewBtn" class="view" hidden>Whole cellar</button>
+        <div class="corner">
+          <button type="button" id="voiceBtn" class="icon-btn small" aria-label="Snacks talking" aria-pressed="true" title="Snacks talking"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/><path class="slash" d="M4 4l16 16"/></svg></button>
+          <button type="button" id="musicBtn" class="icon-btn small" aria-label="Music" aria-pressed="true" title="Music on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/><path class="slash" d="M4 4l16 16"/></svg></button>
+          <button type="button" id="soundBtn" class="icon-btn small" aria-label="Sound effects" aria-pressed="true" title="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/><path class="slash" d="M4 4l16 16"/></svg></button>
+        </div>
+      </div>
+    </div>
+</div>
+
+<dialog id="confirmDlg" aria-labelledby="confirmText">
+  <p id="confirmText"></p>
+  <div class="row">
+    <button type="button" id="confirmOk" class="btn primary">OK</button>
+    <button type="button" id="confirmCancel" class="btn">Cancel</button>
+  </div>
+</dialog>
+
+<script src="kit.js"></script>
+<script src="local.js"></script>
+<script src="game.js"></script>
+<script src="music.js"></script>
+<script src="sounds.js"></script>
+<script src="snacks.js"></script>
+<script src="scene.js"></script>
+<script src="effects.js"></script>
+<script src="keys.js"></script>
+<script src="setup.js"></script>
+<script src="menu.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+/* Data Team Games - shared look. The pub family first drawn for Wordsmith's Arms:
+   slate table, cream tiles, amber for the one thing to press. Each game adds its own
+   layout on top of this in its page. */
+:root {
+  --bg: #e6eae7;
+  --panel: #f6f8f5;
+  --line: #cdd5d1;
+  --ink: #182423;
+  --muted: #55655f;
+  --board: #27403f;
+  --cell: #34524f;
+  --cell-ink: #a9c2bd;
+  --board-ink: #f1f5f3;
+  --tile: #f1e3bd;
+  --tile-edge: #cbb682;
+  --tile-ink: #2a2014;
+  --accent: #a85a08;
+  --accent-fill: #e09a2b;
+  --accent-edge: #b0711a;
+  --accent-ink: #2a1a04;
+  --good: #23683f;
+  --bad: #a93226;
+  --font-display: "Zilla Slab", Rockwell, "Roboto Slab", Georgia, serif;
+  --font-body: "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101817; --panel: #192322; --line: #2d3b39; --ink: #e4ebe8; --muted: #95a6a2;
+    --board: #1c3130; --cell: #29423f; --cell-ink: #8fa9a4;
+    --accent: #f0b04a; --good: #74c796; --bad: #f08e80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101817; --panel: #192322; --line: #2d3b39; --ink: #e4ebe8; --muted: #95a6a2;
+  --board: #1c3130; --cell: #29423f; --cell-ink: #8fa9a4;
+  --accent: #f0b04a; --good: #74c796; --bad: #f08e80;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 12px 20px 8px; }
+.bar h1 { font-family: var(--font-display); font-weight: 700; font-size: 26px; letter-spacing: 0.01em; }
+.chip { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.chip-live { color: var(--good); border-color: currentColor; }
+.chip-none { color: var(--bad); border-color: currentColor; }
+
+.banner { font-family: var(--font-display); font-weight: 600; font-size: 19px; padding: 7px 14px; border-radius: 8px; border-left: 6px solid var(--line); background: var(--panel); text-wrap: balance; }
+.banner.is-you { border-left-color: var(--accent-edge); background: var(--accent-fill); color: var(--accent-ink); }
+.banner.is-wait { color: var(--muted); }
+.banner.is-over { border-left-color: var(--good); }
+
+.work { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 20px 10px; padding: 8px 14px; border-radius: 8px; border-left: 6px solid var(--accent-fill); background: var(--board); color: var(--board-ink); }
+.work-tag { font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: 0.01em; }
+.work-clock { font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+.work.is-low .work-clock { color: #ecc272; }
+.work.is-up { background: #8f2a20; border-left-color: #f1f5f3; }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper-val { min-width: 76px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+.btn.big { font-size: 17px; padding: 10px 20px; }
+.btn.small { padding: 2px 9px; font-size: 12.5px; }
+
+.seats { display: flex; flex-direction: column; gap: 4px; }
+.seat { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; background: var(--panel); border-radius: 6px; }
+.seat-name { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+.seat-empty { color: var(--muted); font-weight: 400; }
+.seat-tag { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11.5px; font-weight: 600; vertical-align: 1px; }
+
+/* a row of choices where one is on, such as the round time */
+.choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.choice .btn { min-width: 38px; padding: 4px 10px; }
+.choice .btn.on { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.side section { display: flex; flex-direction: column; gap: 8px; }
+.side h2 { font-family: var(--font-display); font-weight: 600; font-size: 18px; }
+.hint { color: var(--muted); font-size: 13.5px; max-width: 65ch; }
+.warn { color: var(--bad); font-size: 13.5px; }
+.rules { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; color: var(--muted); max-width: 65ch; }
+.pill { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink); white-space: nowrap; }
+
+.tile { background: var(--tile); color: var(--tile-ink); box-shadow: inset 0 -0.14em 0 var(--tile-edge); font-family: var(--font-display); font-weight: 700; }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 18px; max-width: min(92vw, 380px); }
+dialog::backdrop { background: rgba(10, 18, 17, 0.55); }
+dialog h2 { font-family: var(--font-display); font-size: 19px; margin-bottom: 10px; }
+dialog p { margin-bottom: 14px; }
+dialog.wide { max-width: min(92vw, 640px); }
+.licence { max-height: 55vh; overflow: auto; margin: 0 0 14px; padding: 10px 12px; background: var(--bg); border-radius: 8px; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap; }
+
+@media (max-width: 860px) {
+  .bar { padding: 10px 16px 6px; }
+  .bar h1 { font-size: 22px; }
+  .work { margin: 0 16px 10px; }
+}
